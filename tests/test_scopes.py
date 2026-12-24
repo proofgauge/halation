@@ -33,8 +33,10 @@ def test_scope_panels_have_energy():
     assert float(wave.max()) > 0.2
     assert float(vector.max()) > 0.1
     attached = attach_scopes(src)
-    assert attached.shape[0] == src.shape[0]
+    assert attached.shape[0] >= src.shape[0]
     assert attached.shape[1] > src.shape[1]
+    # The stacked panel must keep the vectorscope fully visible.
+    assert attached.shape[0] >= 360
 
 
 def test_grade_scopes_cli(tmp_path: Path):
@@ -60,4 +62,4 @@ def test_grade_scopes_cli(tmp_path: Path):
     assert code == 0
     scoped = load_image(out)
     assert scoped.shape[1] > 72
-    assert scoped.shape[0] == 48
+    assert scoped.shape[0] >= 48

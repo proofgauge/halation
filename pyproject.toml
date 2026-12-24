@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "halation"
-version = "2.0.0"
+version = "2.1.0"
 description = "Studio-grade CPU-only 35mm film emulation and cinema color grading"
 readme = "README.md"
 license = { text = "MIT" }
@@ -28,6 +28,9 @@ halation = "halation.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+halation = ["studio/*.html", "studio/*.css", "studio/*.js"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

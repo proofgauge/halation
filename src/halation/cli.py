@@ -66,7 +66,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="halation",
         description="CPU 35mm film emulation and cinema color grading",
     )
-    parser.add_argument("--version", action="version", version="halation 2.0.0")
+    parser.add_argument("--version", action="version", version="halation 2.1.0")
     sub = parser.add_subparsers(dest="command", required=True)
 
     grade = sub.add_parser("grade", help="Grade a still or video with a film stock")
@@ -103,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
     batch.add_argument("--workers", type=int, default=None)
     batch.add_argument("--split", action="store_true")
     batch.add_argument("--scopes", action="store_true")
+
+    studio = sub.add_parser("studio", help="Open the local color-grading studio")
+    studio.add_argument("--host", default="127.0.0.1")
+    studio.add_argument("--port", type=int, default=8766)
+    studio.add_argument("--no-open", action="store_true", help="Do not open a browser")
 
     sub.add_parser("stocks", help="List film stocks and color-science notes")
     return parser
@@ -351,6 +356,12 @@ def cmd_grade(args: argparse.Namespace) -> int:
     raise ValueError(f"Unsupported input type: {args.input}")
 
 
+def cmd_studio(args: argparse.Namespace) -> int:
+    from halation.studio import serve_studio
+
+    return serve_studio(host=args.host, port=args.port, open_browser=not args.no_open)
+
+
 def cmd_batch(args: argparse.Namespace) -> int:
     params, merged = resolve_look(args)
     if args.save_preset:
@@ -380,6 +391,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_export_lut(args)
         if args.command == "batch":
             return cmd_batch(args)
+        if args.command == "studio":
+            return cmd_studio(args)
         parser.error(f"unknown command {args.command}")
         return 2
     except (KeyError, ValueError, RuntimeError, FileNotFoundError) as exc:

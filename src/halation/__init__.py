@@ -11,4 +11,4 @@ __all__ = [
     "list_stocks",
 ]
 
-__version__ = "2.0.0"
+__version__ = "2.1.0"

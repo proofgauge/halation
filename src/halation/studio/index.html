@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>halation studio</title>
+  <link rel="stylesheet" href="/studio.css" />
+</head>
+<body>
+  <header class="top">
+    <div>
+      <p class="eyebrow">CPU 35mm optical pipeline</p>
+      <h1>halation studio</h1>
+    </div>
+    <div class="top-actions">
+      <label class="file-btn">
+        Upload still
+        <input id="upload" type="file" accept="image/*" />
+      </label>
+      <button id="reset" type="button">Reset sample</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="preview-wrap">
+        <img id="preview" alt="Live graded preview" />
+        <div id="status" class="status">Rendering sample…</div>
+      </div>
+      <div class="cli-box">
+        <div class="cli-head">
+          <span>CLI command</span>
+          <button id="copy-cli" type="button">Copy CLI Command</button>
+        </div>
+        <code id="cli-command"></code>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <label class="field">
+        <span>Stock preset</span>
+        <select id="stock"></select>
+      </label>
+      <p id="stock-note" class="note"></p>
+
+      <h2>Print</h2>
+      <label class="slider"><span>Exposure <b id="exposure-val">0.00</b></span>
+        <input id="exposure" type="range" min="-2" max="2" step="0.05" value="0" /></label>
+      <label class="slider"><span>Contrast <b id="contrast-val">1.00</b></span>
+        <input id="contrast" type="range" min="0.5" max="1.8" step="0.02" value="1" /></label>
+      <label class="slider"><span>Temperature <b id="temp-val">0.00</b></span>
+        <input id="temp" type="range" min="-1" max="1" step="0.02" value="0" /></label>
+      <label class="slider"><span>Tint <b id="tint-val">0.00</b></span>
+        <input id="tint" type="range" min="-1" max="1" step="0.02" value="0" /></label>
+      <label class="slider"><span>Saturation <b id="saturation-val">1.00</b></span>
+        <input id="saturation" type="range" min="0" max="1.8" step="0.02" value="1" /></label>
+
+      <h2>Optics</h2>
+      <label class="slider"><span>Halation <b id="halation-val">0.48</b></span>
+        <input id="halation" type="range" min="0" max="1" step="0.01" value="0.48" /></label>
+      <label class="slider"><span>Halation radius <b id="halation_radius-val">1.05</b></span>
+        <input id="halation_radius" type="range" min="0.4" max="2.4" step="0.02" value="1.05" /></label>
+      <label class="slider"><span>Halation threshold <b id="halation_threshold-val">0.68</b></span>
+        <input id="halation_threshold" type="range" min="0.3" max="0.95" step="0.01" value="0.68" /></label>
+      <label class="slider"><span>Grain <b id="grain-val">0.30</b></span>
+        <input id="grain" type="range" min="0" max="1" step="0.01" value="0.30" /></label>
+      <label class="slider"><span>Chromatic aberration <b id="ca-val">0.16</b></span>
+        <input id="ca" type="range" min="0" max="1" step="0.01" value="0.16" /></label>
+      <label class="slider"><span>Vignette <b id="vignette-val">0.30</b></span>
+        <input id="vignette" type="range" min="0" max="1" step="0.01" value="0.30" /></label>
+
+      <label class="toggle">
+        <input id="scopes" type="checkbox" />
+        <span>Broadcast scopes</span>
+      </label>
+
+      <button id="export-lut" type="button" class="primary">Download .cube LUT</button>
+    </aside>
+  </main>
+  <script src="/studio.js"></script>
+</body>
+</html>

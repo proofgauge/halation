@@ -2,7 +2,11 @@
 
 Studio-grade, CPU-only 35mm film emulation and cinema color grading for stills and video.
 
-**v2 Pinnacle Edition** adds `.cube` 3D LUT export/import, fine-grained color and optical controls, JSON/YAML presets, parallel batch grading, and broadcast scopes.
+![halation before/after demo](docs/demo.gif)
+
+![halation proof sheet](docs/proof-sheet.png)
+
+**v2.1 Studio UI** adds a local grading studio, `.cube` 3D LUT export/import, fine-grained color and optical controls, JSON/YAML presets, parallel batch grading, and broadcast scopes.
 
 The pipeline runs in linear light with numpy, scipy, and Pillow. Video decode and H.264 encode use FFmpeg. No GPU is required.
 
@@ -13,6 +17,15 @@ pip install -e .
 ```
 
 FFmpeg must be on `PATH` for video.
+
+## Studio UI
+
+```bash
+halation studio
+halation studio --host 127.0.0.1 --port 8766 --no-open
+```
+
+`halation studio` serves a dark-mode grading SPA on `http://127.0.0.1:8766`. Use the stock preset, exposure, contrast, temperature, tint, halation, grain, chromatic aberration, vignette, and scopes controls for a live preview. Upload a still, download a `.cube` LUT, or copy the matching CLI command.
 
 ## CLI
 
@@ -25,7 +38,7 @@ halation grade --in frame.png --stock kodachrome-64 --out wide.png --anamorphic 
 halation contact-sheet --in frame.png --out sheet.png
 ```
 
-### v2: `.cube` LUTs
+### `.cube` LUTs
 
 ```bash
 halation export-lut --stock kodak-2383 --size 33 --out kodak-2383.cube
@@ -35,7 +48,7 @@ halation grade --in frame.png --stock cinestill-800t --lut night.cube --out grad
 
 `export-lut` writes an Adobe / DaVinci Resolve compatible 3D LUT (`LUT_3D_SIZE`, red-fastest samples). `--lut` loads any external 3D `.cube` with trilinear interpolation and still runs the physical halation, grain, weave, and lens pipeline.
 
-### v2: scopes, presets, batch
+### Scopes, presets, batch
 
 ```bash
 halation grade --in frame.png --stock kodak-2383 --out scoped.png --scopes
@@ -106,7 +119,7 @@ When `--halation`, `--grain`, `--weave`, `--ca`, or `--vignette` are omitted, ea
 pip install -e ".[dev]"
 ruff check
 pytest
-python -m halation.proof --skip-v1 --v2-sheet /opt/cursor/artifacts/halation-v2-proof-sheet.png
+python -m halation.proof --skip-v1 --v2-sheet docs/proof-sheet.png
 ```
 
 ## License

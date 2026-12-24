@@ -96,9 +96,7 @@ def load_cube(path: str | Path) -> CubeLUT:
     )
 
 
-def write_cube(path: str | Path, lut: CubeLUT) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+def cube_text(lut: CubeLUT) -> str:
     lines = [
         f'TITLE "{lut.title}"',
         f"LUT_3D_SIZE {lut.size}",
@@ -112,7 +110,13 @@ def write_cube(path: str | Path, lut: CubeLUT) -> None:
             for r in range(lut.size):
                 rgb = lut.table[b, g, r]
                 lines.append(f"{rgb[0]:.6f} {rgb[1]:.6f} {rgb[2]:.6f}")
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return "\n".join(lines) + "\n"
+
+
+def write_cube(path: str | Path, lut: CubeLUT) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(cube_text(lut), encoding="utf-8")
 
 
 def apply_lut(srgb: np.ndarray, lut: CubeLUT) -> np.ndarray:

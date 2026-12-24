@@ -97,18 +97,14 @@ def _label_panel(panel: np.ndarray, title: str) -> np.ndarray:
     return from_image(canvas)
 
 
-def render_scopes_panel(srgb: np.ndarray, height: int) -> np.ndarray:
+def render_scopes_panel(srgb: np.ndarray, height: int | None = None) -> np.ndarray:
     """RGB parade, luma waveform, and vectorscope stacked for a side panel."""
     width = 286
-    parade = _label_panel(
-        render_rgb_parade(srgb, width=width, height=max(90, height // 4)),
-        "RGB PARADE",
-    )
-    wave = _label_panel(
-        render_luma_waveform(srgb, width=width, height=max(90, height // 4)),
-        "LUMA WAVEFORM",
-    )
-    vector = render_vectorscope(srgb, size=min(width, max(140, height // 3)))
+    wave_h = 110 if height is None else max(90, height // 4)
+    parade = _label_panel(render_rgb_parade(srgb, width=width, height=wave_h), "RGB PARADE")
+    wave = _label_panel(render_luma_waveform(srgb, width=width, height=wave_h), "LUMA WAVEFORM")
+    vector_size = 168 if height is None else min(width, max(140, height // 3))
+    vector = render_vectorscope(srgb, size=vector_size)
     vector_img = to_image(vector)
     vec_canvas = Image.new("RGB", (width, vector_img.size[1] + 18), (10, 10, 12))
     x0 = (width - vector_img.size[0]) // 2
@@ -119,15 +115,12 @@ def render_scopes_panel(srgb: np.ndarray, height: int) -> np.ndarray:
 
     panels = [parade, wave, vector_panel]
     total_h = sum(p.shape[0] for p in panels) + 8 * (len(panels) + 1)
-    canvas = Image.new("RGB", (width + 16, max(height, total_h)), (8, 8, 10))
+    canvas_h = total_h if height is None else max(height, total_h)
+    canvas = Image.new("RGB", (width + 16, canvas_h), (8, 8, 10))
     y = 8
     for panel in panels:
         canvas.paste(to_image(panel), (8, y))
         y += panel.shape[0] + 8
-    if canvas.size[1] != height:
-        fitted = Image.new("RGB", (canvas.size[0], height), (8, 8, 10))
-        fitted.paste(canvas.crop((0, 0, canvas.size[0], min(height, canvas.size[1]))), (0, 0))
-        canvas = fitted
     return from_image(canvas)
 
 
@@ -166,6 +159,15 @@ def attach_scopes(srgb: np.ndarray, source_for_scopes: np.ndarray | None = None)
         probe = picture
     else:
         probe = np.asarray(source_for_scopes, dtype=np.float32)
-    panel = render_scopes_panel(probe, height=picture.shape[0])
-    gap = np.full((picture.shape[0], 4, 3), 0.08, dtype=np.float32)
+    panel = render_scopes_panel(probe, height=None)
+    height = max(picture.shape[0], panel.shape[0])
+    if picture.shape[0] < height:
+        padded = np.zeros((height, picture.shape[1], 3), dtype=np.float32)
+        padded[: picture.shape[0]] = picture
+        picture = padded
+    if panel.shape[0] < height:
+        padded = np.zeros((height, panel.shape[1], 3), dtype=np.float32)
+        padded[: panel.shape[0]] = panel
+        panel = padded
+    gap = np.full((height, 4, 3), 0.08, dtype=np.float32)
     return np.concatenate([picture, gap, panel], axis=1)
