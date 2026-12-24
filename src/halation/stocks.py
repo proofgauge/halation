@@ -247,10 +247,17 @@ def _print_curve(
     return np.clip(y, 0.0, 1.0).astype(np.float32)
 
 
-def apply_stock(linear: np.ndarray, stock: Stock) -> np.ndarray:
+def apply_stock(
+    linear: np.ndarray,
+    stock: Stock,
+    contrast_scale: float = 1.0,
+    saturation_scale: float = 1.0,
+) -> np.ndarray:
     """Apply print/slide color science to scene-linear RGB."""
     rgb = np.asarray(linear, dtype=np.float32)
     rgb = rgb * np.asarray(stock.white_balance, dtype=np.float32) * stock.exposure
+    contrast = max(0.2, stock.contrast * contrast_scale)
+    saturation = max(0.0, stock.saturation * saturation_scale)
     matrix = np.asarray(stock.matrix, dtype=np.float32)
     mixed = np.tensordot(rgb, matrix.T, axes=1)
     rgb = 0.35 * rgb + 0.65 * mixed
@@ -258,7 +265,7 @@ def apply_stock(linear: np.ndarray, stock: Stock) -> np.ndarray:
     channels = [
         _print_curve(
             rgb[..., c],
-            contrast=stock.contrast,
+            contrast=contrast,
             toe=stock.toe,
             shoulder=stock.shoulder,
             gamma=stock.gamma[c],
@@ -276,7 +283,7 @@ def apply_stock(linear: np.ndarray, stock: Stock) -> np.ndarray:
         return np.clip(y[..., None] * paper, 0.0, 1.0).astype(np.float32)
 
     luma = luminance(rgb)[..., None]
-    rgb = luma + stock.saturation * (rgb - luma)
+    rgb = luma + saturation * (rgb - luma)
 
     luma_w = luminance(np.clip(rgb, 0.0, 1.0))
     # Keep split-tone in true shadows/highlights so night midtones stay readable.

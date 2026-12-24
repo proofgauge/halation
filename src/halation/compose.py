@@ -176,3 +176,45 @@ def proof_sheet(
         fill=(150, 146, 138),
     )
     return from_image(sheet)
+
+
+def v2_proof_sheet(panels: list[tuple[str, np.ndarray]], footer: str) -> np.ndarray:
+    """Flexible labeled grid used by the v2 proof render."""
+    if not panels:
+        raise ValueError("v2 proof sheet needs at least one panel")
+    cols = 3
+    rows = (len(panels) + cols - 1) // cols
+    panel_w, panel_h = 420, 236
+    # Keep a trailing incomplete row from leaving a large empty band.
+    if len(panels) % cols:
+        rows = (len(panels) + cols - 1) // cols
+    pad = 18
+    header = 78
+    label_h = 28
+    footer_h = 48
+    sheet_w = cols * panel_w + (cols + 1) * pad
+    sheet_h = header + rows * (panel_h + label_h + pad) + footer_h
+    sheet = Image.new("RGB", (sheet_w, sheet_h), (11, 11, 13))
+    draw = ImageDraw.Draw(sheet)
+    draw.text((pad, 16), "HALATION  v2", font=_font(32, bold=True), fill=(240, 234, 224))
+    draw.text(
+        (pad, 52),
+        "Pinnacle Edition  ·  scopes  ·  .cube LUT  ·  optical parameter sweep",
+        font=_font(15),
+        fill=(168, 162, 152),
+    )
+    for i, (title, img) in enumerate(panels):
+        r, c = divmod(i, cols)
+        x = pad + c * (panel_w + pad)
+        y = header + r * (panel_h + label_h + pad)
+        src_img = to_image(img)
+        src_img.thumbnail((panel_w, panel_h), Image.Resampling.LANCZOS)
+        thumb = Image.new("RGB", (panel_w, panel_h), (8, 8, 10))
+        ox = (panel_w - src_img.size[0]) // 2
+        oy = (panel_h - src_img.size[1]) // 2
+        thumb.paste(src_img, (ox, oy))
+        sheet.paste(thumb, (x, y))
+        draw.rectangle((x, y, x + panel_w - 1, y + panel_h - 1), outline=(42, 40, 38))
+        draw.text((x, y + panel_h + 6), title, font=_font(14, bold=True), fill=(214, 208, 198))
+    draw.text((pad, sheet_h - 32), footer, font=_font(13), fill=(150, 146, 138))
+    return from_image(sheet)

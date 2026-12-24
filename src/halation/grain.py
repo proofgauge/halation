@@ -66,10 +66,11 @@ def apply_grain(
     height, width = rgb.shape[:2]
     rng = np.random.default_rng(seed + frame_index * 10007 + 17)
 
-    size = stock.grain_size * (min(height, width) / 720.0)
-    blur_fine = max(0.45, 0.70 * size)
-    blur_mid = max(0.70, 1.15 * size)
-    blur_coarse = max(1.00, 1.70 * size)
+    res_scale = max(0.35, min(height, width) / 720.0)
+    size = stock.grain_size * res_scale
+    blur_fine = max(0.28, 0.70 * size)
+    blur_mid = max(0.42, 1.15 * size)
+    blur_coarse = max(0.60, 1.70 * size)
 
     fine = _octave(rng, height, width, scale=1, blur=blur_fine)
     mid = _octave(rng, height, width, scale=2, blur=blur_mid)

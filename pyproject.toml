@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "halation"
-version = "0.1.0"
+version = "2.0.0"
 description = "Studio-grade CPU-only 35mm film emulation and cinema color grading"
 readme = "README.md"
 license = { text = "MIT" }
@@ -14,6 +14,7 @@ dependencies = [
     "numpy>=1.26",
     "scipy>=1.11",
     "Pillow>=10",
+    "PyYAML>=6.0",
 ]
 
 [project.optional-dependencies]

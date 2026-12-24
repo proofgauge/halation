@@ -2,6 +2,8 @@
 
 Studio-grade, CPU-only 35mm film emulation and cinema color grading for stills and video.
 
+**v2 Pinnacle Edition** adds `.cube` 3D LUT export/import, fine-grained color and optical controls, JSON/YAML presets, parallel batch grading, and broadcast scopes.
+
 The pipeline runs in linear light with numpy, scipy, and Pillow. Video decode and H.264 encode use FFmpeg. No GPU is required.
 
 ## Install
@@ -23,7 +25,54 @@ halation grade --in frame.png --stock kodachrome-64 --out wide.png --anamorphic 
 halation contact-sheet --in frame.png --out sheet.png
 ```
 
-`--halation`, `--grain`, `--weave`, and `--anamorphic` accept `0..1`. When omitted, each stock uses its own default. `--split` writes a labeled before/after comparison. `--aspect 2.39` masks the frame with cinema letterbox bars and keeps the original canvas size. Original audio is copied when the source video has an audio stream.
+### v2: `.cube` LUTs
+
+```bash
+halation export-lut --stock kodak-2383 --size 33 --out kodak-2383.cube
+halation export-lut --stock cinestill-800t --size 33 --out night.cube --exposure 0.3 --temp -0.15 --tint 0.05
+halation grade --in frame.png --stock cinestill-800t --lut night.cube --out graded.png --halation 0.9
+```
+
+`export-lut` writes an Adobe / DaVinci Resolve compatible 3D LUT (`LUT_3D_SIZE`, red-fastest samples). `--lut` loads any external 3D `.cube` with trilinear interpolation and still runs the physical halation, grain, weave, and lens pipeline.
+
+### v2: scopes, presets, batch
+
+```bash
+halation grade --in frame.png --stock kodak-2383 --out scoped.png --scopes
+halation grade --in frame.png --stock fuji-eterna --out graded.png --preset-file look.yaml --save-preset look.json
+halation batch --in-dir ./plates --out-dir ./graded --stock kodak-2383 --workers 4
+```
+
+`--scopes` appends an RGB parade, luma waveform, and vectorscope. `--preset-file` loads JSON or YAML; CLI flags override the file. `batch` grades every image and video in a folder in parallel and prints a progress summary.
+
+## Parameter reference
+
+| Flag | Meaning |
+| --- | --- |
+| `--stock` | Built-in print stock |
+| `--lut` | External 3D `.cube` look |
+| `--exposure` | Exposure in EV stops |
+| `--temp` | Warm/cool balance, positive warms |
+| `--tint` | Green/magenta balance, positive is magenta |
+| `--contrast` | Contrast multiplier, default `1` |
+| `--saturation` | Saturation multiplier, default `1` |
+| `--halation` | Halation amount `0..1` |
+| `--halation-threshold` | Highlight threshold override |
+| `--halation-radius` | Scatter radius override |
+| `--grain` | Grain amount `0..1` |
+| `--grain-size` | Grain size multiplier |
+| `--weave` | Gate weave amount `0..1` |
+| `--ca` | Chromatic aberration `0..1` |
+| `--vignette` | Vignette amount `0..1` |
+| `--anamorphic` | Horizontal streak flare `0..1` |
+| `--aspect` | Cinema letterbox, e.g. `2.39` |
+| `--split` | Before/after comparison |
+| `--scopes` | RGB parade, waveform, vectorscope panel |
+| `--preset-file` | Load JSON/YAML look |
+| `--save-preset` | Write the resolved look |
+| `--seed` | Grain / weave seed |
+
+When `--halation`, `--grain`, `--weave`, `--ca`, or `--vignette` are omitted, each stock uses its own default. `--aspect 2.39` masks the frame with cinema letterbox bars and keeps the original canvas size. Original audio is copied when the source video has an audio stream.
 
 ## Film stocks
 
@@ -38,15 +87,18 @@ halation contact-sheet --in frame.png --out sheet.png
 ## Pipeline
 
 1. Decode sRGB to linear light.
-2. Mild highlight expansion so SDR practicals still scatter.
-3. Radial chromatic aberration and cos⁴-style vignette.
-4. Optional horizontal anamorphic streak.
-5. Optical halation: thresholded luminance, multi-scale Gaussian mixture approximating an exponential PSF, red/orange emulsion weighting, additive/screen blend in linear light.
-6. Stock print curves: white balance, dye matrix, per-channel H&D toe/shoulder, saturation, split tone.
-7. Multi-octave spatially correlated grain, stronger in shadows and midtones, evolved per frame.
-8. Sub-pixel gate weave.
-9. Optional 2.39:1 letterbox.
-10. Encode back to sRGB / H.264.
+2. Exposure, temperature, and tint in linear light.
+3. Mild highlight expansion so SDR practicals still scatter.
+4. Radial chromatic aberration and cos⁴-style vignette.
+5. Optional horizontal anamorphic streak.
+6. Optical halation: thresholded luminance, multi-scale Gaussian mixture approximating an exponential PSF, red/orange emulsion weighting, additive/screen blend in linear light.
+7. Color: stock print curves, or an external `.cube` LUT with trilinear interpolation.
+8. Contrast and saturation.
+9. Multi-octave spatially correlated grain, stronger in shadows and midtones, evolved per frame.
+10. Sub-pixel gate weave.
+11. Optional 2.39:1 letterbox.
+12. Optional scopes panel.
+13. Encode back to sRGB / H.264.
 
 ## Develop
 
@@ -54,7 +106,7 @@ halation contact-sheet --in frame.png --out sheet.png
 pip install -e ".[dev]"
 ruff check
 pytest
-python -m halation.proof
+python -m halation.proof --skip-v1 --v2-sheet /opt/cursor/artifacts/halation-v2-proof-sheet.png
 ```
 
 ## License
