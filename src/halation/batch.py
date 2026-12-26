@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import asdict
+from dataclasses import replace
 from pathlib import Path
 
 from halation.io import is_image, is_video
@@ -24,19 +24,14 @@ def list_media(folder: str | Path) -> list[Path]:
     return files
 
 
-def _params_to_dict(params: GradeParams) -> dict:
-    data = asdict(params)
-    data.pop("lut", None)
-    return data
-
-
 def _grade_one(job: dict) -> tuple[str, str, str | None]:
     from halation.cli import grade_path
 
     src = job["src"]
     dst = job["dst"]
     try:
-        params = GradeParams(**job["params"])
+        # Keep in-memory LUTs and give each video its own frame counter.
+        params = replace(job["params"])
         grade_path(
             src,
             dst,
@@ -75,7 +70,7 @@ def run_batch(
             {
                 "src": str(src),
                 "dst": str(dst),
-                "params": _params_to_dict(params),
+                "params": params,
                 "split": split,
                 "scopes": scopes,
             }

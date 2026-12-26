@@ -46,7 +46,36 @@ halation export-lut --stock cinestill-800t --size 33 --out night.cube --exposure
 halation grade --in frame.png --stock cinestill-800t --lut night.cube --out graded.png --halation 0.9
 ```
 
-`export-lut` writes an Adobe / DaVinci Resolve compatible 3D LUT (`LUT_3D_SIZE`, red-fastest samples). `--lut` loads any external 3D `.cube` with trilinear interpolation and still runs the physical halation, grain, weave, and lens pipeline.
+Use a display-referred sRGB 3D cube. `export-lut` writes red-fastest samples
+and bakes the stock's highlight expansion, balance, contrast and saturation
+into the table. When you load it, leave those controls neutral to avoid
+applying a correction twice. The stock still supplies the optical defaults.
+For a color-only comparison, disable those effects explicitly.
+
+```bash
+halation grade --in frame.png --lut night.cube --out color-only.png \
+  --halation 0 --grain 0 --weave 0 --ca 0 --vignette 0
+```
+
+An identity cube with these settings preserves 8-bit RGB values in a lossless
+PNG. Earlier builds applied an additional tone curve before the lookup.
+Recheck existing LUT presets and re-export stock cubes for the revised
+highlight response. A finite grid approximates colors between samples.
+A larger `--size` (up to 65) can improve that approximation. A LUT cannot
+encode spatial effects like grain, halation or lens distortion.
+
+The lookup uses trilinear interpolation in blocks of 65,536 pixels. Each
+video loads the table once. The reader accepts `DOMAIN_MIN` and `DOMAIN_MAX`
+per channel or a shared `LUT_3D_INPUT_RANGE`. Each range must increase and
+all samples must be finite. The Python function `apply_lut` clamps inputs
+to these bounds, including custom domains outside 0–1. The grading pipeline
+feeds it normalized sRGB and clips the output to 0–1. Convert log or HDR
+footage to the appropriate display space first.
+
+To verify the transform, run `python -m pytest -q tests/test_lut_pipeline.py`
+with the development dependencies installed. The checks cover 512 RGB
+triplets, a hand-written red/blue swap, all five stocks on a 9×9×9 grid,
+and a comparison with SciPy's independent interpolator.
 
 ### Scopes, presets, batch
 
@@ -100,8 +129,8 @@ When `--halation`, `--grain`, `--weave`, `--ca`, or `--vignette` are omitted, ea
 ## Pipeline
 
 1. Decode sRGB to linear light.
-2. Exposure, temperature, and tint in linear light.
-3. Mild highlight expansion so SDR practicals still scatter.
+2. Expand highlights for built-in stock processing.
+3. Apply exposure, temperature and tint in linear light.
 4. Radial chromatic aberration and cos⁴-style vignette.
 5. Optional horizontal anamorphic streak.
 6. Optical halation: thresholded luminance, multi-scale Gaussian mixture approximating an exponential PSF, red/orange emulsion weighting, additive/screen blend in linear light.

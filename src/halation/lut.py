@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from halation.color import linear_to_srgb, srgb_to_linear
+from halation.color import expand_display_highlights, linear_to_srgb, srgb_to_linear
 from halation.stocks import apply_stock, get_stock
 
 
@@ -20,11 +20,20 @@ class CubeLUT:
     domain_max: tuple[float, float, float] = (1.0, 1.0, 1.0)
 
     def __post_init__(self) -> None:
+        if self.size < 2:
+            raise ValueError("LUT_3D_SIZE must be at least 2")
+        limits = np.asarray([self.domain_min, self.domain_max], dtype=np.float32)
+        if limits.shape != (2, 3) or not np.isfinite(limits).all():
+            raise ValueError("LUT domain needs three finite bounds per endpoint")
+        if np.any(limits[1] <= limits[0]):
+            raise ValueError("LUT domain maximum must exceed minimum for every channel")
         table = np.asarray(self.table, dtype=np.float32)
         if table.shape != (self.size, self.size, self.size, 3):
             raise ValueError(
                 f"LUT table shape {table.shape} does not match size {self.size}"
             )
+        if not np.isfinite(table).all():
+            raise ValueError("LUT samples must be finite")
         self.table = table
 
 
@@ -46,41 +55,41 @@ def load_cube(path: str | Path) -> CubeLUT:
     domain_max = (1.0, 1.0, 1.0)
     samples: list[tuple[float, float, float]] = []
 
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for lineno, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
-        upper = line.upper()
-        if upper.startswith("TITLE"):
-            title = line.split(None, 1)[1].strip().strip('"') if " " in line else title
+        # Titles may contain literal '#' characters.
+        if line.split(None, 1)[0].upper() == "TITLE":
+            title = line[5:].strip().strip('"') or title
             continue
-        if upper.startswith("LUT_1D_SIZE"):
-            raise ValueError("1D LUTs are not supported; export a 3D .cube")
-        if upper.startswith("LUT_3D_SIZE"):
-            size = int(line.split()[1])
-            continue
-        if upper.startswith("DOMAIN_MIN"):
-            domain_min = _parse_triplet(line.split()[1:], "DOMAIN_MIN")
-            continue
-        if upper.startswith("DOMAIN_MAX"):
-            domain_max = _parse_triplet(line.split()[1:], "DOMAIN_MAX")
-            continue
-        if upper.startswith("LUT_3D_INPUT_RANGE"):
-            vals = [float(v) for v in line.split()[1:]]
-            if len(vals) == 2:
-                domain_min = (vals[0], vals[0], vals[0])
-                domain_max = (vals[1], vals[1], vals[1])
-            continue
-        parts = line.split()
-        if len(parts) < 3:
-            continue
+        fields = line.partition("#")[0].split()
+        key, values = fields[0].upper(), fields[1:]
         try:
-            samples.append((float(parts[0]), float(parts[1]), float(parts[2])))
+            if key == "LUT_1D_SIZE":
+                raise ValueError("1D LUTs are unsupported, export a 3D .cube")
+            if key == "LUT_3D_SIZE":
+                if len(values) != 1 or size is not None:
+                    raise ValueError("expected one LUT_3D_SIZE with a single integer")
+                size = int(values[0])
+            elif key == "DOMAIN_MIN":
+                domain_min = _parse_triplet(values, key)
+            elif key == "DOMAIN_MAX":
+                domain_max = _parse_triplet(values, key)
+            elif key == "LUT_3D_INPUT_RANGE":
+                if len(values) != 2:
+                    raise ValueError("LUT_3D_INPUT_RANGE needs two floats")
+                domain_min = (float(values[0]),) * 3
+                domain_max = (float(values[1]),) * 3
+            else:
+                samples.append(_parse_triplet(fields, "LUT sample"))
         except ValueError as exc:
-            raise ValueError(f"Invalid LUT sample in {path}: {line}") from exc
+            raise ValueError(f"{path}:{lineno}: {exc}") from exc
 
     if size is None:
         raise ValueError(f"{path} is missing LUT_3D_SIZE")
+    if size < 2:
+        raise ValueError(f"{path}: LUT_3D_SIZE must be at least 2")
     expected = size * size * size
     if len(samples) != expected:
         raise ValueError(f"{path} has {len(samples)} samples, expected {expected}")
@@ -100,8 +109,8 @@ def cube_text(lut: CubeLUT) -> str:
     lines = [
         f'TITLE "{lut.title}"',
         f"LUT_3D_SIZE {lut.size}",
-        "DOMAIN_MIN {:.6f} {:.6f} {:.6f}".format(*lut.domain_min),
-        "DOMAIN_MAX {:.6f} {:.6f} {:.6f}".format(*lut.domain_max),
+        "DOMAIN_MIN {:.9g} {:.9g} {:.9g}".format(*lut.domain_min),
+        "DOMAIN_MAX {:.9g} {:.9g} {:.9g}".format(*lut.domain_max),
         "",
     ]
     # Write R fastest, then G, then B.
@@ -121,12 +130,26 @@ def write_cube(path: str | Path, lut: CubeLUT) -> None:
 
 def apply_lut(srgb: np.ndarray, lut: CubeLUT) -> np.ndarray:
     """Apply a 3D LUT with trilinear interpolation in display-referred sRGB."""
-    rgb = np.clip(np.asarray(srgb, dtype=np.float32), 0.0, 1.0)
+    rgb = np.asarray(srgb, dtype=np.float32)
+    if rgb.shape[-1:] != (3,):
+        raise ValueError("LUT input needs a final axis of three RGB channels")
+    pixels = rgb.reshape(-1, 3)
+    out = np.empty_like(pixels)
     dmin = np.asarray(lut.domain_min, dtype=np.float32)
     dmax = np.asarray(lut.domain_max, dtype=np.float32)
-    span = np.maximum(dmax - dmin, 1e-6)
-    coords = np.clip((rgb - dmin) / span, 0.0, 1.0) * (lut.size - 1)
 
+    # Keep eight corner gathers and their intermediates off the full frame.
+    block = 65536
+    for start in range(0, len(pixels), block):
+        chunk = pixels[start : start + block]
+        if not np.isfinite(chunk).all():
+            raise ValueError("LUT input must be finite")
+        coords = (np.clip(chunk, dmin, dmax) - dmin) / (dmax - dmin)
+        out[start : start + block] = _interpolate(coords * (lut.size - 1), lut)
+    return out.reshape(rgb.shape)
+
+
+def _interpolate(coords: np.ndarray, lut: CubeLUT) -> np.ndarray:
     r = coords[..., 0]
     g = coords[..., 1]
     b = coords[..., 2]
@@ -219,6 +242,7 @@ def color_transform_srgb(
     """Display-referred color transform used to bake a stock into a .cube LUT."""
     stock = get_stock(stock_id)
     linear = srgb_to_linear(np.clip(srgb, 0.0, 1.0))
+    linear = expand_display_highlights(linear)
     linear = apply_color_balance(linear, exposure, temp, tint)
     graded = apply_stock(
         linear,

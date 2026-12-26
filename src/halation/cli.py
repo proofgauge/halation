@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from halation.batch import run_batch
@@ -17,7 +18,7 @@ from halation.io import (
     probe_video,
     save_image,
 )
-from halation.lut import export_stock_lut, write_cube
+from halation.lut import export_stock_lut, load_cube, write_cube
 from halation.pipeline import GradeParams, grade_frame
 from halation.preset import load_preset, save_preset
 from halation.scopes import attach_scopes
@@ -312,6 +313,9 @@ def _grade_video_path(
     split: bool,
     scopes: bool,
 ) -> None:
+    # Resolve one look for the whole clip even if the file changes during grading.
+    if params.lut is None and params.lut_path:
+        params = replace(params, lut=load_cube(params.lut_path))
     meta = probe_video(src)
     frames = iter_video_frames(src)
     first = next(frames, None)
