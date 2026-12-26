@@ -166,3 +166,16 @@ python -m halation.proof --skip-v1 --v2-sheet docs/proof-sheet.png
 ## License
 
 MIT. Copyright (c) 2026 halation contributors.
+
+### Checking Studio menus
+
+To test the native menu colors, form labels and preview at eight window widths,
+start Studio on loopback and pass its printed URL to the test. Run this from
+the repository root with Node.js, Playwright and its Chromium browser installed
+for testing.
+
+```sh
+node tests/check-studio.cjs http://127.0.0.1:8000/
+```
+
+Set `STUDIO_BROWSER` to `webkit` or `firefox` to use that Playwright browser.
