@@ -94,13 +94,6 @@ def _resolve_lut(params: GradeParams) -> CubeLUT | None:
     return None
 
 
-def _filmic_display(linear: np.ndarray) -> np.ndarray:
-    """Compress scene-linear HDR into a display-referred 0-1 signal for LUT apply."""
-    x = np.maximum(linear, 0.0)
-    mapped = 1.0 - np.exp(-x * 1.15)
-    return np.clip(mapped, 0.0, 1.0).astype(np.float32)
-
-
 def grade_linear(linear: np.ndarray, params: GradeParams) -> np.ndarray:
     """Grade a scene-linear RGB frame and return display-linear 0-1."""
     stock, resolved = resolve_params(params)
@@ -122,8 +115,9 @@ def grade_linear(linear: np.ndarray, params: GradeParams) -> np.ndarray:
             saturation_scale=params.saturation,
         )
     else:
-        display = _filmic_display(rgb)
-        graded_srgb = apply_lut(linear_to_srgb(display), lut)
+        # A display LUT already contains its tone curve. Feeding it another
+        # filmic mapping would darken highlights even with an identity cube.
+        graded_srgb = apply_lut(linear_to_srgb(rgb), lut)
         rgb = srgb_to_linear(graded_srgb)
         rgb = apply_contrast_saturation(rgb, params.contrast, params.saturation)
 
@@ -144,7 +138,8 @@ def grade_linear(linear: np.ndarray, params: GradeParams) -> np.ndarray:
 def grade_frame(srgb: np.ndarray, params: GradeParams) -> np.ndarray:
     """Grade a display-referred sRGB frame (0-1) and return sRGB 0-1."""
     linear = srgb_to_linear(np.clip(srgb, 0.0, 1.0))
-    if params.expand_highlights:
+    # Stock LUTs bake the same expansion into their display-referred samples.
+    if params.expand_highlights and params.lut is None and not params.lut_path:
         linear = expand_display_highlights(linear)
     graded = grade_linear(linear, params)
     return linear_to_srgb(graded)

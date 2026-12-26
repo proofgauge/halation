@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from halation.batch import run_batch
@@ -17,7 +18,8 @@ from halation.io import (
     probe_video,
     save_image,
 )
-from halation.lut import export_stock_lut, write_cube
+from halation.lut import export_stock_lut, load_cube, write_cube
+from halation.output import staged_file, validate_targets
 from halation.pipeline import GradeParams, grade_frame
 from halation.preset import load_preset, save_preset
 from halation.scopes import attach_scopes
@@ -247,6 +249,7 @@ def grade_path(
     split: bool = False,
     scopes: bool = False,
 ) -> None:
+    validate_targets([src, params.lut_path], [dst])
     src = str(src)
     dst = str(dst)
     if is_image(src):
@@ -268,6 +271,7 @@ def cmd_stocks() -> int:
 
 
 def cmd_contact_sheet(args: argparse.Namespace) -> int:
+    validate_targets([args.input], [args.out])
     frame = _load_preview_frame(args.input)
     sheet = contact_sheet(frame)
     if args.scopes:
@@ -293,18 +297,6 @@ def cmd_export_lut(args: argparse.Namespace) -> int:
     return 0
 
 
-def _grade_image(args: argparse.Namespace) -> int:
-    src = load_image(args.input)
-    params, merged = resolve_look(args)
-    graded = grade_frame(src, params)
-    out = _decorate(src, graded, params, bool(merged.get("split")), bool(merged.get("scopes")))
-    save_image(args.out, out)
-    if args.save_preset:
-        save_preset(args.save_preset, merged)
-    print(f"wrote {args.out}")
-    return 0
-
-
 def _grade_video_path(
     src: str,
     dst: str,
@@ -312,6 +304,9 @@ def _grade_video_path(
     split: bool,
     scopes: bool,
 ) -> None:
+    # Resolve one look for the whole clip even if the file changes during grading.
+    if params.lut is None and params.lut_path:
+        params = replace(params, lut=load_cube(params.lut_path))
     meta = probe_video(src)
     frames = iter_video_frames(src)
     first = next(frames, None)
@@ -326,16 +321,22 @@ def _grade_video_path(
     first_out = process(first, 0)
     height, width = first_out.shape[:2]
     audio = src if meta["has_audio"] else None
-    Path(dst).parent.mkdir(parents=True, exist_ok=True)
-    with VideoWriter(dst, width, height, meta["fps"], audio_source=audio) as writer:
+    with (
+        staged_file(dst) as target,
+        VideoWriter(target, width, height, meta["fps"], audio_source=audio) as writer,
+    ):
         writer.write(first_out)
         for index, frame in enumerate(frames, start=1):
             writer.write(process(frame, index))
 
 
-def _grade_video(args: argparse.Namespace) -> int:
+def cmd_grade(args: argparse.Namespace) -> int:
     params, merged = resolve_look(args)
-    _grade_video_path(
+    validate_targets(
+        [args.input, params.lut_path, args.preset_file],
+        [args.out, args.save_preset],
+    )
+    grade_path(
         args.input,
         args.out,
         params,
@@ -348,14 +349,6 @@ def _grade_video(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_grade(args: argparse.Namespace) -> int:
-    if is_image(args.input):
-        return _grade_image(args)
-    if is_video(args.input):
-        return _grade_video(args)
-    raise ValueError(f"Unsupported input type: {args.input}")
-
-
 def cmd_studio(args: argparse.Namespace) -> int:
     from halation.studio import serve_studio
 
@@ -364,8 +357,6 @@ def cmd_studio(args: argparse.Namespace) -> int:
 
 def cmd_batch(args: argparse.Namespace) -> int:
     params, merged = resolve_look(args)
-    if args.save_preset:
-        save_preset(args.save_preset, merged)
     summary = run_batch(
         args.in_dir,
         args.out_dir,
@@ -373,7 +364,11 @@ def cmd_batch(args: argparse.Namespace) -> int:
         workers=args.workers,
         split=bool(merged.get("split")),
         scopes=bool(merged.get("scopes")),
+        preset_file=args.preset_file,
+        save_preset_path=args.save_preset,
     )
+    if args.save_preset and not summary["failed"]:
+        save_preset(args.save_preset, merged)
     return 0 if summary["failed"] == 0 else 1
 
 
@@ -395,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_studio(args)
         parser.error(f"unknown command {args.command}")
         return 2
-    except (KeyError, ValueError, RuntimeError, FileNotFoundError) as exc:
+    except (KeyError, ValueError, RuntimeError, OSError) as exc:
         print(f"halation: {exc}", file=sys.stderr)
         return 1
 

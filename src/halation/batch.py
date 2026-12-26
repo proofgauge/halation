@@ -5,10 +5,11 @@ from __future__ import annotations
 import os
 import time
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import asdict
+from dataclasses import replace
 from pathlib import Path
 
 from halation.io import is_image, is_video
+from halation.output import validate_targets
 from halation.pipeline import GradeParams
 
 
@@ -24,19 +25,14 @@ def list_media(folder: str | Path) -> list[Path]:
     return files
 
 
-def _params_to_dict(params: GradeParams) -> dict:
-    data = asdict(params)
-    data.pop("lut", None)
-    return data
-
-
 def _grade_one(job: dict) -> tuple[str, str, str | None]:
     from halation.cli import grade_path
 
     src = job["src"]
     dst = job["dst"]
     try:
-        params = GradeParams(**job["params"])
+        # Keep in-memory LUTs and give each video its own frame counter.
+        params = replace(job["params"])
         grade_path(
             src,
             dst,
@@ -56,12 +52,14 @@ def run_batch(
     workers: int | None = None,
     split: bool = False,
     scopes: bool = False,
+    *,
+    preset_file: str | Path | None = None,
+    save_preset_path: str | Path | None = None,
 ) -> dict:
     files = list_media(in_dir)
     if not files:
         raise RuntimeError(f"No images or videos found in {in_dir}")
     out_root = Path(out_dir)
-    out_root.mkdir(parents=True, exist_ok=True)
 
     worker_count = workers if workers is not None else max(1, min(4, os.cpu_count() or 1))
     if worker_count < 1:
@@ -75,12 +73,17 @@ def run_batch(
             {
                 "src": str(src),
                 "dst": str(dst),
-                "params": _params_to_dict(params),
+                "params": params,
                 "split": split,
                 "scopes": scopes,
             }
         )
 
+    validate_targets(
+        [*files, params.lut_path, preset_file],
+        [save_preset_path, *(job["dst"] for job in jobs)],
+    )
+    out_root.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
     ok = 0
     failed: list[tuple[str, str]] = []
