@@ -135,12 +135,17 @@ def test_video_uses_one_cube_for_all_frames(tmp_path: Path, monkeypatch):
         yield _chart()
 
     writer = MagicMock()
+
+    def open_writer(path, *args, **kwargs):
+        path.write_bytes(b"mock video")
+        return writer
+
     monkeypatch.setattr(cli, "probe_video", lambda _: {"has_audio": False, "fps": 24})
     monkeypatch.setattr(cli, "iter_video_frames", frames)
-    monkeypatch.setattr(cli, "VideoWriter", writer)
+    monkeypatch.setattr(cli, "VideoWriter", open_writer)
     params = GradeParams("kodak-2383", lut_path=str(cube), **NEUTRAL)
-    cli.grade_path("input.mp4", "output.mp4", params)
-    calls = writer.return_value.__enter__.return_value.write.call_args_list
+    cli.grade_path("input.mp4", tmp_path / "output.mp4", params)
+    calls = writer.__enter__.return_value.write.call_args_list
     assert len(calls) == 2
     for call in calls:
         np.testing.assert_allclose(call.args[0], _chart()[..., ::-1], atol=5e-7)

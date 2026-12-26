@@ -7,9 +7,12 @@ import shutil
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
+from tempfile import TemporaryFile
 
 import numpy as np
 from PIL import Image
+
+from halation.output import staged_file
 
 VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".m4v", ".mpg", ".mpeg"}
 IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp"}
@@ -35,10 +38,9 @@ def load_image(path: str | Path) -> np.ndarray:
 
 
 def save_image(path: str | Path, srgb: np.ndarray) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     arr = np.clip(np.asarray(srgb) * 255.0 + 0.5, 0, 255).astype(np.uint8)
-    Image.fromarray(arr, mode="RGB").save(path)
+    with staged_file(path) as candidate:
+        Image.fromarray(arr, mode="RGB").save(candidate)
 
 
 def probe_video(path: str | Path) -> dict:
@@ -59,7 +61,9 @@ def probe_video(path: str | Path) -> dict:
         detail = exc.output.decode("utf-8", errors="replace").strip() if exc.output else str(exc)
         raise RuntimeError(f"ffprobe failed for {path}: {detail}") from exc
     info = json.loads(raw)
-    video = next(s for s in info["streams"] if s.get("codec_type") == "video")
+    video = next((s for s in info["streams"] if s.get("codec_type") == "video"), None)
+    if video is None:
+        raise ValueError(f"No video stream in {path}")
     audio = next((s for s in info["streams"] if s.get("codec_type") == "audio"), None)
     fps_txt = video.get("avg_frame_rate") or video.get("r_frame_rate") or "24/1"
     num, den = fps_txt.split("/")
@@ -84,6 +88,7 @@ def iter_video_frames(path: str | Path) -> Iterator[np.ndarray]:
         "ffmpeg",
         "-v",
         "error",
+        "-xerror",
         "-i",
         str(path),
         "-f",
@@ -94,23 +99,25 @@ def iter_video_frames(path: str | Path) -> Iterator[np.ndarray]:
         "0",
         "pipe:1",
     ]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    assert proc.stdout is not None
-    frame_bytes = width * height * 3
-    try:
+    # FFmpeg can produce diagnostics while stdout is still being consumed.
+    # Redirect them to a file so a full stderr pipe cannot stall the decoder.
+    with TemporaryFile() as errors, subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=errors
+    ) as proc:
+        assert proc.stdout is not None
+        frame_bytes = width * height * 3
         while True:
             buf = proc.stdout.read(frame_bytes)
-            if not buf or len(buf) < frame_bytes:
+            if not buf:
                 break
+            if len(buf) != frame_bytes:
+                raise RuntimeError("ffmpeg returned a truncated video frame")
             frame = np.frombuffer(buf, dtype=np.uint8).reshape(height, width, 3)
             yield (frame.astype(np.float32) / 255.0).astype(np.float32)
-    finally:
-        proc.stdout.close()
-        proc.wait()
-        if proc.returncode not in (0, None) and proc.stderr is not None:
-            err = proc.stderr.read().decode("utf-8", errors="replace")
-            if err.strip():
-                raise RuntimeError(f"ffmpeg decode failed: {err.strip()}")
+        if proc.wait() != 0:
+            errors.seek(0)
+            err = errors.read(8192).decode("utf-8", errors="replace")
+            raise RuntimeError(f"ffmpeg decode failed ({proc.returncode}): {err.strip()}")
 
 
 class VideoWriter:
@@ -160,7 +167,12 @@ class VideoWriter:
             "+faststart",
             str(self.path),
         ]
-        self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+        self._errors = TemporaryFile()
+        try:
+            self.proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=self._errors)
+        except OSError:
+            self._errors.close()
+            raise
 
     def write(self, srgb: np.ndarray) -> None:
         assert self.proc.stdin is not None
@@ -174,14 +186,18 @@ class VideoWriter:
         self.proc.stdin.write(frame.tobytes())
 
     def close(self) -> None:
-        if self.proc.stdin is not None:
-            self.proc.stdin.close()
-        stderr = ""
-        if self.proc.stderr is not None:
-            stderr = self.proc.stderr.read().decode("utf-8", errors="replace")
-        code = self.proc.wait()
-        if code != 0:
-            raise RuntimeError(f"ffmpeg encode failed ({code}): {stderr.strip()}")
+        if self._errors.closed:
+            return
+        with self._errors as errors:
+            try:
+                if self.proc.stdin is not None:
+                    self.proc.stdin.close()
+            finally:
+                code = self.proc.wait()
+            if code:
+                errors.seek(0)
+                detail = errors.read(8192).decode("utf-8", errors="replace")
+                raise RuntimeError(f"ffmpeg encode failed ({code}): {detail.strip()}")
 
     def __enter__(self) -> VideoWriter:
         return self

@@ -87,6 +87,18 @@ halation batch --in-dir ./plates --out-dir ./graded --stock kodak-2383 --workers
 
 `--scopes` appends an RGB parade, luma waveform, and vectorscope. `--preset-file` loads JSON or YAML; CLI flags override the file. `batch` grades every image and video in a folder in parallel and prints a progress summary.
 
+### Protecting originals
+
+Choose distinct paths for the source, grade, LUT and preset. A batch checks
+the entire output plan before starting workers. For example, `take.mov` and
+`take.mkv` would both become `take.mp4`. Rename one before running that batch.
+In-place writes, output symlinks and aliases to inputs are rejected.
+
+Each CLI output is staged next to its destination and replaces any previous
+regular file after that output finishes successfully. Allow space for both
+versions during encoding. If a batch item fails, completed items stay in
+place and the CLI returns an error. The batch preset is saved only on success.
+
 ## Parameter reference
 
 | Flag | Meaning |

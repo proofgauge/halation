@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from halation.color import expand_display_highlights, linear_to_srgb, srgb_to_linear
+from halation.output import staged_file
 from halation.stocks import apply_stock, get_stock
 
 
@@ -123,9 +124,8 @@ def cube_text(lut: CubeLUT) -> str:
 
 
 def write_cube(path: str | Path, lut: CubeLUT) -> None:
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(cube_text(lut), encoding="utf-8")
+    with staged_file(path) as candidate:
+        candidate.write_text(cube_text(lut), encoding="utf-8")
 
 
 def apply_lut(srgb: np.ndarray, lut: CubeLUT) -> np.ndarray:

@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+from halation.output import staged_file
+
 PRESET_KEYS = (
     "stock",
     "halation",
@@ -68,7 +70,6 @@ def load_preset(path: str | Path) -> dict[str, Any]:
 
 def save_preset(path: str | Path, data: dict[str, Any]) -> None:
     path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = {key: data[key] for key in PRESET_KEYS if key in data and data[key] is not None}
     suffix = path.suffix.lower()
     if suffix in {".yaml", ".yml"}:
@@ -76,6 +77,8 @@ def save_preset(path: str | Path, data: dict[str, Any]) -> None:
             import yaml
         except ImportError as exc:
             raise RuntimeError("PyYAML is required to save YAML presets") from exc
-        path.write_text(yaml.safe_dump(payload, sort_keys=False), encoding="utf-8")
-        return
-    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        text = yaml.safe_dump(payload, sort_keys=False)
+    else:
+        text = json.dumps(payload, indent=2) + "\n"
+    with staged_file(path) as candidate:
+        candidate.write_text(text, encoding="utf-8")
